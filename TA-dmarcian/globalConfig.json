@@ -117,12 +117,12 @@
                         {
                             "type": "interval",
                             "label": "Interval",
-                            "defaultValue": "300",
+                            "defaultValue": "14400",
                             "field": "interval",
                             "options": {
                                 "range": [
-                                    10,
-                                    301
+                                    14400,
+                                    86400
                                 ]
                             },
                             "help": "Time interval of the data input, in seconds.",
