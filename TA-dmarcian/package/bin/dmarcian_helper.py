@@ -1,17 +1,15 @@
 import json
 import logging
-
-import import_declare_test
-from solnlib import conf_manager, log
-from splunklib import modularinput as smi
-
 import time
 from datetime import date, datetime, timedelta
 
+import import_declare_test
 from requests import Session
 from requests.adapters import HTTPAdapter
+from solnlib import conf_manager, log
+from solnlib.modular_input import checkpointer
+from splunklib import modularinput as smi
 from urllib3.util import Retry
-
 
 ADDON_NAME = "TA-dmarcian"
 
@@ -65,15 +63,15 @@ class Dmarcian:
         response.raise_for_status()
         return response.json()
     
-    # def event(self, data, sourcetype, timestamp):
-    #     event = self.helper.new_event(
-    #         data=json.dumps(data),
-    #         time=int(timestamp),
-    #         source="dmarcian",
-    #         index=self.helper.get_output_index(),
-    #         sourcetype=f"dmarcian:{sourcetype}",
-    #     )
-    #     self.ew.write_event(event)
+    def event(self, event, sourcetype, timestamp, event_writer, input_item):        
+        event_writer.write_event(
+            smi.Event(
+                data=json.dumps(event), #, ensure_ascii=False, default=str
+                index=input_item.get("index"),
+                time=int(timestamp),
+                sourcetype=sourcetype,
+            )
+        )
 
     def detail_viewer_filter(self, days: int, filter_option = "n", **kwargs):
         payload = {}
@@ -92,19 +90,22 @@ class Dmarcian:
             yield response
             url = response.get("_links", {}).get("next")
     
-    def process_dmarc_data(self, raw, event_writer, input_item, sourcetype):
+    def process_dmarc_data(self, raw, event_writer, input_item, checkpoints, account_name):
         url = raw.get("_links").get("first")
 
         for page in self.paginate(url):
             results = page.get("results", [])
-            for result in results:
-                event_writer.write_event(
-                    smi.Event(
-                        data=json.dumps(result, ensure_ascii=False, default=str),
-                        index=input_item.get("index"),
-                        sourcetype=f"{sourcetype}:raw",
-                    )
-                )
+            for event in results:
+
+                checkpoint_key = f"{account_name}:{event['id']}"
+                previously_ingested = checkpoints.get(checkpoint_key)
+                if previously_ingested is not None:
+                    pass
+                else:
+                    end_date = event["meta_end_date"].replace("Z", "+00:00")
+                    timestamp = int(datetime.fromisoformat(end_date).timestamp())
+                    self.event(event, "dmarc:rua", timestamp, event_writer, input_item)
+                    checkpoints.update(checkpoint_key, {"ingested": True})
                 
 
 def logger_for_input(input_name: str) -> logging.Logger:
@@ -159,11 +160,20 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
     #     "python.version": "python3",
     #   },
     # }
+
+    
+    
     for input_name, input_item in inputs.inputs.items():
         normalized_input_name = input_name.split("/")[-1]
         logger = logger_for_input(normalized_input_name)
         try:
+            account_name = input_item["account"]
             session_key = inputs.metadata["session_key"]
+            checkpoints = checkpointer.KVStoreCheckpointer(
+                collection_name="dmarcian_ingested_ids",
+                session_key=session_key,
+                app=ADDON_NAME,
+            )
             log_level = conf_manager.get_log_level(
                 logger=logger,
                 session_key=session_key,
@@ -183,7 +193,7 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
                 search_token = example.get("search_token")
                 raw = dmarcian.json("POST", f"{dmarcian.URL_RAW}{search_token}", json=payload)
 
-                dmarcian.process_dmarc_data(raw, event_writer, input_item, sourcetype="dmarc-rua")
+                dmarcian.process_dmarc_data(raw, event_writer, input_item, checkpoints, account_name)
                 
                 # data = get_data_from_api(logger, api_key, dmarcian, search_token)
                 # sourcetype = "dummy-data"
