@@ -121,7 +121,7 @@
                             "field": "interval",
                             "options": {
                                 "range": [
-                                    14400,
+                                    100,
                                     86400
                                 ]
                             },

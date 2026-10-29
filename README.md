@@ -35,3 +35,13 @@ ucc-gen --help
 ucc-gen package --path output/TA-dmarcian
 
    The resulting archive can be installed on your development Splunk instance through Apps → Manage Apps → Install app from file. Build and installation guide (https://splunk.github.io/addonfactory-ucc-generator/quickstart/)
+
+
+   ## Check KV Store
+   docker exec -it -u splunk splunk curl \
+     --insecure \
+     --user admin \
+     'https://localhost:8089/servicesNS/nobody/TA-dmarcian/storage/collections/data/dmarcian_ingested_ids?limit=10'
+
+  ## Delete KV Store contents
+  docker exec -it -u splunk splunk curl   --insecure   --user admin   --request DELETE   'https://localhost:8089/servicesNS/nobody/TA-dmarcian/storage/collections/data/dmarcian_ingested_ids'
