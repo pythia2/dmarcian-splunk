@@ -20,8 +20,7 @@ class Dmarcian:
         self.BASE_URL: str = f"https://{region}.dmarcian.com/api/v1/"
         self.URL_CREATE_DETAIL_VIEWER_REPORT: str = f"{self.BASE_URL}detail-viewer/"
         self.URL_RAW: str = f"{self.BASE_URL}detail-viewer/raw/"
-        # self.URL_CHARTS: str = ""
-        # self.URL_DOMAINS: str = f"{self.BASE_URL}domains/?domain=dmarcian"
+        self.URL_DOMAINS: str = f"{self.BASE_URL}domains/"
         # self.URL_USERS: str = f"{self.BASE_URL}users/"
         # self.URL_SOURCES: str = f"{self.BASE_URL}sources/"
         # self.URL_SOURCE_DOMAINS: str = f"{self.BASE_URL}source-domains/"
@@ -110,7 +109,26 @@ class Dmarcian:
                     timestamp = int(datetime.fromisoformat(end_date).timestamp())
                     self.event(event, "dmarc:rua", timestamp, event_writer, input_item)
                     checkpoints.update(checkpoint_key, {"ingested": True})
-                
+
+    def active_domains(self, domains, event_writer, input_item, logger):
+        active = 0
+        inactive = 0
+        url = domains.get("_links").get("first")
+        for page in self.paginate(url):
+            results = page.get("results", [])
+
+            for result in results:
+                if result.get("domain_state", "inactive") == "active":
+                    active +=1
+                else:
+                    inactive +=1
+        
+        timestamp = int(time.time())
+        event = {"Acive Domains": active, "Inactive Domains": inactive}
+        self.event(event, "dmarc:domain-count", timestamp, event_writer, input_item)
+                    
+                    
+            
 
 def logger_for_input(input_name: str) -> logging.Logger:
     """Return the input-specific logger named with the lowercase add-on prefix."""
@@ -194,6 +212,10 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
                 raw = dmarcian.json("POST", f"{dmarcian.URL_RAW}{search_token}", json=payload)
 
                 dmarcian.process_dmarc_data(raw, event_writer, input_item, checkpoints, account_name, logger)
+
+                domains = dmarcian.json("GET", dmarcian.URL_DOMAINS)
+
+                dmarcian.active_domains(domains, event_writer, input_item, logger)
                 
                 """
                 create log events ingested
