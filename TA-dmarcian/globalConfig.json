@@ -209,7 +209,7 @@
     "meta": {
         "name": "TA-dmarcian",
         "restRoot": "TA-dmarcian",
-        "version": "0.1.0",
+        "version": "0.0.1",
         "displayName": "dmarcian Add-on for Splunk",
         "schemaVersion": "0.0.10",
         "supportedThemes": [

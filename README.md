@@ -32,7 +32,7 @@ ucc-gen --help
    From the repository root:
 
    ucc-gen build --source TA-dmarcian/package --ta-version 0.0.1
-ucc-gen package --path output/TA-dmarcian
+   ucc-gen package --path output/TA-dmarcian
 
    The resulting archive can be installed on your development Splunk instance through Apps → Manage Apps → Install app from file. Build and installation guide (https://splunk.github.io/addonfactory-ucc-generator/quickstart/)
 
