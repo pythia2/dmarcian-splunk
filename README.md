@@ -45,3 +45,22 @@ ucc-gen --help
 
   ## Delete KV Store contents
   docker exec -it -u splunk splunk curl   --insecure   --user admin   --request DELETE   'https://localhost:8089/servicesNS/nobody/TA-dmarcian/storage/collections/data/dmarcian_ingested_ids'
+
+  ## view KV Collections
+
+  | inputlookup dmarcian_domains
+  | convert ctime(last_checked)
+  | table id domain records_dmarc records_spf spf_lookup_count dmarc_state spf_state dkim_state last_checked
+  
+  For one domain:
+  
+  | inputlookup dmarcian_domains
+  | search domain="example.com"
+
+  | inputlookup dmarcian_ingested_ids
+  | eval checkpoint_key = _key
+  | convert timeformat="%d/%m/%Y %H:%M:%S" ctime(expires)
+  | table checkpoint_key state expires
+
+  ## view logs report
+  search logs index=_internal source=*ta-dmarcian*

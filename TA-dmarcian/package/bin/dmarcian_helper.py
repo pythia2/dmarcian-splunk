@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import time
@@ -8,7 +9,7 @@ from requests import Session
 from requests.adapters import HTTPAdapter
 from solnlib import conf_manager, log, splunk_rest_client
 from solnlib.modular_input import checkpointer
-from splunklib import modularinput as smi
+from splunklib import binding, modularinput as smi
 from urllib3.util import Retry
 
 ADDON_NAME = "TA-dmarcian"
@@ -99,6 +100,12 @@ class Dmarcian:
     def to_unix_timestamp(event_date: str) -> int:
         """Convert an ISO date string to Unix seconds, accepting Z for UTC."""
         return int(datetime.fromisoformat(event_date.replace("Z", "+00:00")).timestamp())
+
+    @staticmethod
+    def content_hash(data: dict) -> str:
+        """Fingerprint JSON content independently of dictionary key order."""
+        serialized = json.dumps(data, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
     
     @staticmethod
@@ -198,7 +205,7 @@ class Dmarcian:
         logger.info("Active domains processed")
         
 
-    def domain_status(self, domains, domain_store, logger):
+    def domain_status_old(self, domains, domain_store, logger):
         """Save current domain details using the domain ID as the KV Store key."""
         domain_fields = ["id", "domain", "records_dmarc", "records_spf", "spf_lookup_count"]
         states = ["dmarc_state", "dmarc_message", "spf_state", "spf_message", "dkim_state", "dkim_message"]
@@ -223,6 +230,46 @@ class Dmarcian:
                 domain_store.batch_save(payload)
 
         logger.info("Domain details saved to KV Store")
+
+    def domain_status(self, domains, domain_store, event_writer, input_item, logger):
+        """Index new or changed domain results and retain their latest snapshot.
+
+        Hash the complete API result before adding collection metadata. Existing
+        records without a hash establish a baseline by emitting an initial event.
+        Write the event before saving its hash; a save failure can cause a duplicate
+        on retry, but an event-write failure must not mark a change as processed.
+        """
+        
+        url = domains.get("_links").get("first")
+
+        for page in self.paginate(url):
+            for result in page.get("results", []):
+                domain_key = str(result["id"])
+                current_hash = self.content_hash(result)
+                try:
+                    previous = domain_store.query_by_id(domain_key)
+                except binding.HTTPError as error:
+                    if error.status != 404:
+                        raise
+                    previous = None
+
+                timestamp = int(time.time())
+                changed = previous is None or previous.get("content_hash") != current_hash
+                
+                if changed:
+                    self.event(result, "dmarc:domain-status", timestamp, event_writer, input_item)
+
+                
+                payload = {
+                    "_key": domain_key,
+                    "raw_json": json.dumps(result),
+                    "content_hash": current_hash,
+                    "last_checked": timestamp,
+                    "last_changed": timestamp if changed else previous.get("last_changed", timestamp),
+                }
+                domain_store.batch_save(payload)
+
+        logger.info("Domain details checked for changes and saved to KV Store")
                 
 
     def process_timeline(self, timeline, event_writer, input_item, checkpoints, account_name, logger):
@@ -347,7 +394,7 @@ def stream_events(inputs: smi.InputDefinition, event_writer: smi.EventWriter):
 
                 dmarcian.active_domains(domains, event_writer, input_item, logger)
 
-                dmarcian.domain_status(domains, domain_store, logger)
+                dmarcian.domain_status(domains, domain_store, event_writer, input_item, logger)
                 
                 # domains_dmarcian = dmarcian.json("GET", dmarcian.URL_DOMAINS_DMARCIAN)
 
